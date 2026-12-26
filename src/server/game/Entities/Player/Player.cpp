@@ -44,6 +44,7 @@
 #include "CreatureAI.h"
 #include "DatabaseEnv.h"
 #include "DisableMgr.h"
+#include "DuelPackets.h"
 #include "EquipmentSetPackets.h"
 #include "Formulas.h"
 #include "GameClient.h"
@@ -107,6 +108,8 @@
 #include "UpdateFieldFlags.h"
 #include "UpdateMask.h"
 #include "Util.h"
+#include "Vehicle.h"
+#include "VehiclePackets.h"
 #include "Weather.h"
 #include "WeatherMgr.h"
 #include "World.h"
@@ -1328,200 +1331,6 @@ void Player::setDeathState(DeathState s)
     if (IsAlive() && !cur)
         //clear aura case after resurrection by another way (spells will be applied before next death)
         SetUInt32Value(PLAYER_SELF_RES_SPELL, 0);
-}
-
-bool Player::BuildEnumData(PreparedQueryResult result, WorldPacket* data)
-{
-    //        0                1                2                3                 4                  5                6                7
-    // SELECT characters.guid, characters.name, characters.race, characters.class, characters.gender, characters.skin, characters.face, characters.hairStyle,
-    // 8                     9                       10                11               12              13                     14                     15
-    // characters.hairColor, characters.facialStyle, characters.level, characters.zone, characters.map, characters.position_x, characters.position_y, characters.position_z,
-    // 16                    17                      18                   19                   20                     21                   22
-    // guild_member.guildid, characters.playerFlags, characters.at_login, character_pet.entry, character_pet.modelid, character_pet.level, characters.equipmentCache,
-    // 23                     24
-    // character_banned.guid, character_declinedname.genitive
-
-    Field* fields = result->Fetch();
-
-    ObjectGuid guid = ObjectGuid::Create<HighGuid::Player>(fields[0].GetUInt32());
-    uint8 playerRace = fields[2].GetUInt8();
-    uint8 playerClass = fields[3].GetUInt8();
-    uint8 gender = fields[4].GetUInt8();
-
-    PlayerInfo const* info = sObjectMgr->GetPlayerInfo(playerRace, playerClass);
-    if (!info)
-    {
-        TC_LOG_ERROR("entities.player.loading", "Player {} has incorrect race/class pair. Don't build enum.", guid);
-        return false;
-    }
-    else if (!IsValidGender(gender))
-    {
-        TC_LOG_ERROR("entities.player.loading", "Player ({}) has incorrect gender ({}), don't build enum.", guid, gender);
-        return false;
-    }
-
-    *data << guid;
-    *data << fields[1].GetString();                         // name
-    *data << uint8(playerRace);                                // race
-    *data << uint8(playerClass);                               // class
-    *data << uint8(gender);                                 // gender
-
-    uint8 skin = fields[5].GetUInt8();
-    uint8 face = fields[6].GetUInt8();
-    uint8 hairStyle = fields[7].GetUInt8();
-    uint8 hairColor = fields[8].GetUInt8();
-    uint8 facialStyle = fields[9].GetUInt8();
-
-    uint16 atLoginFlags = fields[18].GetUInt16();
-
-    if (!ValidateAppearance(uint8(playerRace), uint8(playerClass), gender, hairStyle, hairColor, face, facialStyle, skin))
-    {
-        TC_LOG_ERROR("entities.player.loading", "Player {} has wrong Appearance values (Hair/Skin/Color), forcing recustomize", guid);
-
-        // Make sure customization always works properly - send all zeroes instead
-        skin = 0, face = 0, hairStyle = 0, hairColor = 0, facialStyle = 0;
-
-        if (!(atLoginFlags & AT_LOGIN_CUSTOMIZE))
-        {
-            CharacterDatabasePreparedStatement* stmt = CharacterDatabase.GetPreparedStatement(CHAR_UPD_ADD_AT_LOGIN_FLAG);
-            stmt->setUInt16(0, uint16(AT_LOGIN_CUSTOMIZE));
-            stmt->setUInt32(1, guid.GetCounter());
-            CharacterDatabase.Execute(stmt);
-            atLoginFlags |= AT_LOGIN_CUSTOMIZE;
-        }
-    }
-
-    *data << uint8(skin);
-    *data << uint8(face);
-    *data << uint8(hairStyle);
-    *data << uint8(hairColor);
-    *data << uint8(facialStyle);
-
-    *data << uint8(fields[10].GetUInt8());                   // level
-    *data << uint32(fields[11].GetUInt16());                 // zone
-    *data << uint32(fields[12].GetUInt16());                 // map
-
-    *data << fields[13].GetFloat();                         // x
-    *data << fields[14].GetFloat();                         // y
-    *data << fields[15].GetFloat();                         // z
-
-    *data << uint32(fields[16].GetUInt32());                // guild id
-
-    uint32 charFlags = 0;
-    uint32 playerFlags = fields[17].GetUInt32();
-    if (atLoginFlags & AT_LOGIN_RESURRECT)
-        playerFlags &= ~PLAYER_FLAGS_GHOST;
-    if (playerFlags & PLAYER_FLAGS_HIDE_HELM)
-        charFlags |= CHARACTER_FLAG_HIDE_HELM;
-    if (playerFlags & PLAYER_FLAGS_HIDE_CLOAK)
-        charFlags |= CHARACTER_FLAG_HIDE_CLOAK;
-    if (playerFlags & PLAYER_FLAGS_GHOST)
-        charFlags |= CHARACTER_FLAG_GHOST;
-    if (atLoginFlags & AT_LOGIN_RENAME)
-        charFlags |= CHARACTER_FLAG_RENAME;
-    if (fields[23].GetUInt32())
-        charFlags |= CHARACTER_FLAG_LOCKED_BY_BILLING;
-    if (sWorld->getBoolConfig(CONFIG_DECLINED_NAMES_USED))
-    {
-        if (!fields[24].GetString().empty())
-            charFlags |= CHARACTER_FLAG_DECLINED;
-    }
-    else
-        charFlags |= CHARACTER_FLAG_DECLINED;
-
-    *data << uint32(charFlags);                             // character flags
-
-    // character customize flags
-    if (atLoginFlags & AT_LOGIN_CUSTOMIZE)
-        *data << uint32(CHAR_CUSTOMIZE_FLAG_CUSTOMIZE);
-    else if (atLoginFlags & AT_LOGIN_CHANGE_FACTION)
-        *data << uint32(CHAR_CUSTOMIZE_FLAG_FACTION);
-    else if (atLoginFlags & AT_LOGIN_CHANGE_RACE)
-        *data << uint32(CHAR_CUSTOMIZE_FLAG_RACE);
-    else
-        *data << uint32(CHAR_CUSTOMIZE_FLAG_NONE);
-
-    // First login
-    *data << uint8(atLoginFlags & AT_LOGIN_FIRST ? 1 : 0);
-
-    // Pets info
-    uint32 petDisplayId = 0;
-    uint32 petLevel = 0;
-    CreatureFamily petFamily = CREATURE_FAMILY_NONE;
-
-    // show pet at selection character in character list only for non-ghost character
-    if (result && !(playerFlags & PLAYER_FLAGS_GHOST) && (playerClass == CLASS_WARLOCK || playerClass == CLASS_HUNTER || playerClass == CLASS_DEATH_KNIGHT))
-    {
-        uint32 entry = fields[19].GetUInt32();
-        CreatureTemplate const* creatureInfo = sObjectMgr->GetCreatureTemplate(entry);
-        if (creatureInfo)
-        {
-            petDisplayId = fields[20].GetUInt32();
-            petLevel = fields[21].GetUInt16();
-            petFamily = creatureInfo->family;
-        }
-    }
-
-    *data << uint32(petDisplayId);
-    *data << uint32(petLevel);
-    *data << uint32(petFamily);
-
-    std::vector<std::string_view> equipment = Trinity::Tokenize(fields[22].GetStringView(), ' ', false);
-    for (uint8 slot = 0; slot < INVENTORY_SLOT_BAG_END; ++slot)
-    {
-        uint32 const visualBase = slot * 2;
-        Optional<uint32> itemId;
-        if (visualBase < equipment.size())
-            itemId = Trinity::StringTo<uint32>(equipment[visualBase]);
-
-        ItemTemplate const* proto = nullptr;
-        if (itemId)
-            proto = sObjectMgr->GetItemTemplate(*itemId);
-
-        if (!proto)
-        {
-            if (!itemId || *itemId)
-            {
-                TC_LOG_WARN("entities.player.loading", "Player {} has invalid equipment '{}' in `equipmentcache` at index {}. Skipped.",
-                    guid, (visualBase < equipment.size()) ? std::string(equipment[visualBase]) : "<none>", visualBase);
-            }
-
-            *data << uint32(0);
-            *data << uint8(0);
-            *data << uint32(0);
-
-            continue;
-        }
-
-        SpellItemEnchantmentEntry const* enchant = nullptr;
-
-        Optional<uint32> enchants;
-        if ((visualBase+1) < equipment.size())
-            enchants = Trinity::StringTo<uint32>(equipment[visualBase + 1]);
-        if (!enchants)
-        {
-            TC_LOG_WARN("entities.player.loading", "Player {} has invalid enchantment info '{}' in `equipmentcache` at index {}. Skipped.",
-                guid, ((visualBase+1) < equipment.size()) ? std::string(equipment[visualBase + 1]) : "<none>", visualBase + 1);
-            enchants = 0;
-        }
-        for (uint8 enchantSlot = PERM_ENCHANTMENT_SLOT; enchantSlot <= TEMP_ENCHANTMENT_SLOT; ++enchantSlot)
-        {
-            // values stored in 2 uint16
-            uint32 enchantId = 0x0000FFFF & ((*enchants) >> enchantSlot * 16);
-            if (!enchantId)
-                continue;
-
-            enchant = sSpellItemEnchantmentStore.LookupEntry(enchantId);
-            if (enchant)
-                break;
-        }
-
-        *data << uint32(proto->GetDisplayId());
-        *data << uint8(proto->GetInventoryType());
-        *data << uint32(enchant ? enchant->ItemVisual : 0);
-    }
-
-    return true;
 }
 
 void Player::ToggleAFK()
@@ -7071,8 +6880,7 @@ void Player::CheckDuelDistance(time_t currTime)
         {
             duel->OutOfBoundsTime = currTime + 10;
 
-            WorldPacket data(SMSG_DUEL_OUTOFBOUNDS, 0);
-            SendDirectMessage(&data);
+            GetSession()->SendPacket(WorldPackets::Duel::DuelOutOfBounds().Write());
         }
     }
     else
@@ -7081,8 +6889,7 @@ void Player::CheckDuelDistance(time_t currTime)
         {
             duel->OutOfBoundsTime = 0;
 
-            WorldPacket data(SMSG_DUEL_INBOUNDS, 0);
-            SendDirectMessage(&data);
+            GetSession()->SendPacket(WorldPackets::Duel::DuelInBounds().Write());
         }
         else if (currTime >= duel->OutOfBoundsTime)
             DuelComplete(DUEL_FLED);
@@ -7111,19 +6918,20 @@ void Player::DuelComplete(DuelCompleteType type)
     TC_LOG_DEBUG("entities.unit", "Player::DuelComplete: Player '{}' ({}), Opponent: '{}' ({})",
         GetName(), GetGUID().ToString(), opponent->GetName(), opponent->GetGUID().ToString());
 
-    WorldPacket data(SMSG_DUEL_COMPLETE, (1));
-    data << uint8((type != DUEL_INTERRUPTED) ? 1 : 0);
-    SendDirectMessage(&data);
+    WorldPackets::Duel::DuelComplete duelCompleted;
+    duelCompleted.Started = type != DUEL_INTERRUPTED;
+    SendDirectMessage(duelCompleted.Write());
     if (opponent->GetSession())
-        opponent->SendDirectMessage(&data);
+        opponent->SendDirectMessage(duelCompleted.GetRawPacket());
 
     if (type != DUEL_INTERRUPTED)
     {
-        data.Initialize(SMSG_DUEL_WINNER, (1+20));          // we guess size
-        data << uint8(type == DUEL_WON ? 0 : 1);            // 0 = just won; 1 = fled
-        data << opponent->GetName();
-        data << GetName();
-        SendMessageToSet(&data, true);
+        WorldPackets::Duel::DuelWinner duelWinner;
+        duelWinner.BeatenName = GetName();
+        duelWinner.WinnerName = opponent->GetName();
+        duelWinner.Fled = type == DUEL_FLED;
+
+        SendMessageToSet(duelWinner.Write(), true);
     }
 
     sScriptMgr->OnPlayerDuelEnd(opponent, this, type);
@@ -7201,10 +7009,10 @@ void Player::DuelComplete(DuelCompleteType type)
         opponent->ClearComboPoints();
 
     //cleanups
-    SetGuidValue(PLAYER_DUEL_ARBITER, ObjectGuid::Empty);
-    SetUInt32Value(PLAYER_DUEL_TEAM, 0);
-    opponent->SetGuidValue(PLAYER_DUEL_ARBITER, ObjectGuid::Empty);
-    opponent->SetUInt32Value(PLAYER_DUEL_TEAM, 0);
+    SetDuelArbiter(ObjectGuid::Empty);
+    SetDuelTeam(0);
+    opponent->SetDuelArbiter(ObjectGuid::Empty);
+    opponent->SetDuelTeam(0);
 
     opponent->duel.reset(nullptr);
     duel.reset(nullptr);
@@ -8235,9 +8043,10 @@ void Player::RemovedInsignia(Player* looterPlr)
 
 void Player::SendLootRelease(ObjectGuid guid) const
 {
-    WorldPacket data(SMSG_LOOT_RELEASE_RESPONSE, (8+1));
-    data << guid << uint8(1);
-    SendDirectMessage(&data);
+    WorldPackets::Loot::LootReleaseResponse packet;
+    packet.LootObj = guid;
+    packet.Released = true;
+    SendDirectMessage(packet.Write());
 }
 
 void Player::SendLoot(ObjectGuid guid, LootType loot_type)
@@ -10090,7 +9899,7 @@ bool Player::HasGemWithLimitCategoryEquipped(uint32 limitCategory, uint32 count,
     return false;
 }
 
-InventoryResult Player::CanTakeMoreSimilarItems(uint32 entry, uint32 count, Item* pItem, uint32* no_space_count /*= nullptr*/, uint32* itemLimitCategory /*= nullptr*/) const
+InventoryResult Player::CanTakeMoreSimilarItems(uint32 entry, uint32 count, Item* pItem, uint32* no_space_count /*= nullptr*/, uint32* offendingItemId /*= nullptr*/) const
 {
     ItemTemplate const* pProto = sObjectMgr->GetItemTemplate(entry);
     if (!pProto)
@@ -10136,8 +9945,8 @@ InventoryResult Player::CanTakeMoreSimilarItems(uint32 entry, uint32 count, Item
             {
                 if (no_space_count)
                     *no_space_count = count + curcount - limitEntry->Quantity;
-                if (itemLimitCategory)
-                    *itemLimitCategory = pProto->GetItemLimitCategory();
+                if (offendingItemId)
+                    *offendingItemId = pProto->GetId();
                 return EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED_IS;
             }
         }
@@ -10820,7 +10629,7 @@ InventoryResult Player::CanStoreItem(uint8 bag, uint8 slot, ItemPosCountVec &des
 }
 
 //////////////////////////////////////////////////////////////////////////
-InventoryResult Player::CanStoreItems(Item** items, int count, uint32* itemLimitCategory) const
+InventoryResult Player::CanStoreItems(Item** items, int count, uint32* offendingItemId) const
 {
     Item* item2;
 
@@ -10915,7 +10724,7 @@ InventoryResult Player::CanStoreItems(Item** items, int count, uint32* itemLimit
         ItemTemplate const* pBagProto;
 
         // item is 'one item only'
-        InventoryResult res = CanTakeMoreSimilarItems(item, itemLimitCategory);
+        InventoryResult res = CanTakeMoreSimilarItems(item, offendingItemId);
         if (res != EQUIP_ERR_OK)
             return res;
 
@@ -13396,7 +13205,7 @@ bool Player::IsUsingTwoHandedWeaponInOneHand() const
     return true;
 }
 
-void Player::TradeCancel(bool sendback, TradeStatus status /*= TRADE_STATUS_TRADE_CANCELED*/)
+void Player::TradeCancel(bool sendback, TradeStatus status /*= TRADE_STATUS_CANCELLED*/)
 {
     if (m_trade)
     {
@@ -20454,8 +20263,8 @@ void Player::UpdateDuelFlag(time_t currTime)
     {
         sScriptMgr->OnPlayerDuelStart(this, duel->Opponent);
 
-        SetUInt32Value(PLAYER_DUEL_TEAM, 1);
-        duel->Opponent->SetUInt32Value(PLAYER_DUEL_TEAM, 2);
+        SetDuelTeam(1);
+        duel->Opponent->SetDuelTeam(2);
 
         duel->State = DUEL_STATE_IN_PROGRESS;
         duel->Opponent->duel->State = DUEL_STATE_IN_PROGRESS;
@@ -20768,8 +20577,7 @@ bool Player::RemoveMItem(ObjectGuid::LowType id)
 
 void Player::SendOnCancelExpectedVehicleRideAura() const
 {
-    WorldPacket data(SMSG_ON_CANCEL_EXPECTED_RIDE_VEHICLE_AURA, 0);
-    SendDirectMessage(&data);
+    SendDirectMessage(WorldPackets::Vehicle::OnCancelExpectedRideVehicleAura().Write());
 }
 
 void Player::PetSpellInitialize()
@@ -22720,6 +22528,24 @@ void Player::SendInitialPacketsAfterAddToMap()
         setCompoundState << uint16(SMSG_MOVE_SET_CAN_FLY);
         setCompoundState << GetPackGUID();
         setCompoundState << uint32(GetMovementCounterAndInc());
+    }
+
+    if (Vehicle const* vehicleKit = GetVehicleKit())
+    {
+        setCompoundState << uint8(2 + GetPackGUID().size() + 4 + 4);
+        setCompoundState << uint16(SMSG_FORCE_SET_VEHICLE_REC_ID);
+        setCompoundState << GetPackGUID();
+        setCompoundState << uint32(GetMovementCounterAndInc());
+        setCompoundState << int32(vehicleKit->GetVehicleInfo()->ID);
+
+        // SMSG_FORCE_SET_VEHICLE_REC_ID is not handled by client, we won't be expecting ACK
+        // It also cannot be immediately handled during login because control vehicle aura fails due to visibility
+        // HACK: just delay to next update
+        m_Events.AddEventAtOffset([this]
+        {
+            if (Vehicle const* vehicleKit = GetVehicleKit())
+                FinishVehicleKitChange(vehicleKit->GetVehicleInfo()->ID);
+        }, 0ms);
     }
 
     if (setCompoundState.size() > 4)
@@ -26055,13 +25881,6 @@ std::string Player::GetGuildName() const
     return GetGuildId() ? sGuildMgr->GetGuildById(GetGuildId())->GetName() : "";
 }
 
-void Player::SendDuelCountdown(uint32 counter)
-{
-    WorldPacket data(SMSG_DUEL_COUNTDOWN, 4);
-    data << uint32(counter);                                // seconds
-    SendDirectMessage(&data);
-}
-
 void Player::AddRefundReference(ObjectGuid it)
 {
     m_refundableItems.insert(it);
@@ -26380,11 +26199,11 @@ bool Player::IsInWhisperWhiteList(ObjectGuid guid)
 
 void Player::SendMovementSetCollisionHeight(float height)
 {
-    WorldPacket data(SMSG_MOVE_SET_COLLISION_HGT, GetPackGUID().size() + 4 + 4);
-    data << GetPackGUID();
-    data << uint32(GetMovementCounterAndInc());
-    data << height;
-    SendDirectMessage(&data);
+    WorldPackets::Movement::MoveSetCollisionHeight setCollisionHeight;
+    setCollisionHeight.MoverGUID = GetGUID();
+    setCollisionHeight.SequenceIndex = GetMovementCounterAndInc();
+    setCollisionHeight.Height = height;
+    SendDirectMessage(setCollisionHeight.Write());
 }
 
 std::string Player::GetMapAreaAndZoneString() const

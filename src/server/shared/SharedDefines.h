@@ -754,18 +754,18 @@ enum SheathTypes
 
 #define MAX_SHEATHETYPE                  8
 
-enum CharacterFlags
+enum CharacterFlags : int32
 {
     CHARACTER_FLAG_NONE                 = 0x00000000,
     CHARACTER_FLAG_UNK1                 = 0x00000001,
-    CHARACTER_FLAG_UNK2                 = 0x00000002,
+    CHARACTER_FLAG_RESTING                                      = 0x00000002, // Player is currently earning rest experience
     CHARACTER_LOCKED_FOR_TRANSFER       = 0x00000004,
     CHARACTER_FLAG_UNK4                 = 0x00000008,
     CHARACTER_FLAG_UNK5                 = 0x00000010,
     CHARACTER_FLAG_UNK6                 = 0x00000020,
     CHARACTER_FLAG_UNK7                 = 0x00000040,
     CHARACTER_FLAG_UNK8                 = 0x00000080,
-    CHARACTER_FLAG_UNK9                 = 0x00000100,
+    CHARACTER_FLAG_RESET_TALENTS_ON_LOGIN                       = 0x00000100, // Clear Talents on login
     CHARACTER_FLAG_UNK10                = 0x00000200,
     CHARACTER_FLAG_HIDE_HELM            = 0x00000400,
     CHARACTER_FLAG_HIDE_CLOAK           = 0x00000800,
@@ -788,15 +788,16 @@ enum CharacterFlags
     CHARACTER_FLAG_UNK29                = 0x10000000,
     CHARACTER_FLAG_UNK30                = 0x20000000,
     CHARACTER_FLAG_UNK31                = 0x40000000,
-    CHARACTER_FLAG_UNK32                = 0x80000000
 };
 
-enum CharacterCustomizeFlags
+enum CharacterFlags2 : int32
 {
-    CHAR_CUSTOMIZE_FLAG_NONE            = 0x00000000,
-    CHAR_CUSTOMIZE_FLAG_CUSTOMIZE       = 0x00000001, // name, gender, etc...
-    CHAR_CUSTOMIZE_FLAG_FACTION         = 0x00010000, // name, gender, faction, etc...
-    CHAR_CUSTOMIZE_FLAG_RACE            = 0x00100000  // name, gender, race, etc...
+    CHARACTER_FLAG_2_NONE                                       = 0x00000000,
+    CHARACTER_FLAG_2_CUSTOMIZE                                  = 0x00000001, // Player has paid for a character re-customization
+    CHARACTER_FLAG_2_FACTION_CHANGE                             = 0x00010000, // This character is eligible to change his faction
+    CHARACTER_FLAG_2_NO_XP_GAIN                                 = 0x00040000, // This character has chosen to not gain XP by any means
+    CHARACTER_FLAG_2_RACE_CHANGE                                = 0x00100000, // This character is eligible to change his race
+    CHARACTER_FLAG_2_LOW_LEVEL_RAID_ENABLED                     = 0x20000000, // The player can join raids even if he's below the min raid level
 };
 
 enum CharacterSlot
@@ -3692,30 +3693,30 @@ enum SpellFamilyNames
 
 enum TradeStatus
 {
-    TRADE_STATUS_BUSY           = 0,
-    TRADE_STATUS_BEGIN_TRADE    = 1,
-    TRADE_STATUS_OPEN_WINDOW    = 2,
-    TRADE_STATUS_TRADE_CANCELED = 3,
-    TRADE_STATUS_TRADE_ACCEPT   = 4,
-    TRADE_STATUS_BUSY_2         = 5,
-    TRADE_STATUS_NO_TARGET      = 6,
-    TRADE_STATUS_BACK_TO_TRADE  = 7,
-    TRADE_STATUS_TRADE_COMPLETE = 8,
-    TRADE_STATUS_TRADE_REJECTED = 9,
-    TRADE_STATUS_TARGET_TO_FAR  = 10,
-    TRADE_STATUS_WRONG_FACTION  = 11,
-    TRADE_STATUS_CLOSE_WINDOW   = 12,
-    // 13?
-    TRADE_STATUS_IGNORE_YOU     = 14,
-    TRADE_STATUS_YOU_STUNNED    = 15,
-    TRADE_STATUS_TARGET_STUNNED = 16,
-    TRADE_STATUS_YOU_DEAD       = 17,
-    TRADE_STATUS_TARGET_DEAD    = 18,
-    TRADE_STATUS_YOU_LOGOUT     = 19,
-    TRADE_STATUS_TARGET_LOGOUT  = 20,
-    TRADE_STATUS_TRIAL_ACCOUNT  = 21,                       // Trial accounts can not perform that action
-    TRADE_STATUS_WRONG_REALM    = 22,                       // You can only trade conjured items... (cross realm BG related).
-    TRADE_STATUS_NOT_ON_TAPLIST = 23                        // Related to trading soulbound loot items
+    TRADE_STATUS_PLAYER_BUSY           = 0,
+    TRADE_STATUS_PROPOSED              = 1,
+    TRADE_STATUS_INITIATED             = 2,
+    TRADE_STATUS_CANCELLED             = 3,
+    TRADE_STATUS_ACCEPTED              = 4,
+    TRADE_STATUS_ALREADY_TRADING       = 5,
+    TRADE_STATUS_NO_TARGET             = 6,
+    TRADE_STATUS_UNACCEPTED            = 7,
+    TRADE_STATUS_COMPLETE              = 8,
+    TRADE_STATUS_STATE_CHANGED         = 9,
+    TRADE_STATUS_TOO_FAR_AWAY          = 10,
+    TRADE_STATUS_WRONG_FACTION         = 11,
+    TRADE_STATUS_FAILED                = 12,
+    TRADE_STATUS_PETITION              = 13,
+    TRADE_STATUS_PLAYER_IGNORED        = 14,
+    TRADE_STATUS_STUNNED               = 15,
+    TRADE_STATUS_TARGET_STUNNED        = 16,
+    TRADE_STATUS_DEAD                  = 17,
+    TRADE_STATUS_TARGET_DEAD           = 18,
+    TRADE_STATUS_LOGGING_OUT           = 19,
+    TRADE_STATUS_TARGET_LOGGING_OUT    = 20,
+    TRADE_STATUS_RESTRICTED_ACCOUNT    = 21,
+    TRADE_STATUS_WRONG_REALM           = 22,
+    TRADE_STATUS_NOT_ON_TAPLIST        = 23,
 };
 
 enum XPColorChar : uint8

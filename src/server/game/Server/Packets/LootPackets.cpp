@@ -78,4 +78,19 @@ WorldPacket const* LootMoneyNotify::Write()
 
     return &_worldPacket;
 }
+
+void LootRoll::Read()
+{
+    _worldPacket >> LootObj;
+    _worldPacket >> LootListID;
+    _worldPacket >> RollType;
+}
+
+WorldPacket const* LootReleaseResponse::Write()
+{
+    _worldPacket << LootObj;
+    _worldPacket << bool(Released);
+
+    return &_worldPacket;
+}
 }

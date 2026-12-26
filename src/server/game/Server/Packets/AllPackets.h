@@ -49,6 +49,7 @@
 #include "PetitionPackets.h"
 #include "QueryPackets.h"
 #include "QuestPackets.h"
+#include "ReferAFriendPackets.h"
 #include "ReputationPackets.h"
 #include "SocialPackets.h"
 #include "SpellPackets.h"
@@ -57,6 +58,7 @@
 #include "TicketPackets.h"
 #include "TotemPackets.h"
 #include "TradePackets.h"
+#include "VehiclePackets.h"
 #include "WhoPackets.h"
 #include "WorldStatePackets.h"
 

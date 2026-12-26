@@ -116,6 +116,29 @@ namespace WorldPackets
 
             WorldPacket const* Write() override { return &_worldPacket; }
         };
+
+        class LootRoll final : public ClientPacket
+        {
+        public:
+            explicit LootRoll(WorldPacket&& packet) : ClientPacket(CMSG_LOOT_ROLL, std::move(packet)) { }
+
+            void Read() override;
+
+            ObjectGuid LootObj;
+            uint32 LootListID = 0;
+            uint8 RollType = 0;
+        };
+
+        class LootReleaseResponse final : public ServerPacket
+        {
+        public:
+            explicit LootReleaseResponse() : ServerPacket(SMSG_LOOT_RELEASE_RESPONSE, 8 + 1) { }
+
+            WorldPacket const* Write() override;
+
+            ObjectGuid LootObj;
+            bool Released = false;
+        };
     }
 }
 

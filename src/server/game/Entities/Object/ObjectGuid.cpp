@@ -24,6 +24,7 @@
 #include <charconv>
 
 ObjectGuid const ObjectGuid::Empty = ObjectGuid();
+ObjectGuid const ObjectGuid::TradeItem = ObjectGuid(UI64LIT(6));
 
 namespace
 {
@@ -102,6 +103,8 @@ std::string_view ObjectGuid::GetTypeName(HighGuid high)
         case HighGuid::Mo_Transport: return "MoTransport";
         case HighGuid::Instance:     return "InstanceID";
         case HighGuid::Group:        return "Group";
+        case HighGuid::Spell:        return "Spell";
+        case HighGuid::ChatChannel:  return "ChatChannel";
         default:
             return "<unknown>";
     }
